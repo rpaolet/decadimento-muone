@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="it" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulazione Decadimento Muone (μ) - Scintillatore & FPGA TDC</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        lab: {
+                            bg: '#080c14',
+                            panel: '#0f1623',
+                            border: '#1e293b',
+                            accent: '#00f0ff',
+                            amber: '#ffb703',
+                            emerald: '#10b981',
+                            rose: '#f43f5e'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #080c14;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        /* Custom range slider styling for scientific instrumentation look */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            background: #1e293b;
+            height: 6px;
+            border-radius: 3px;
+            border: 1px solid #334155;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -5px;
+            background-color: #00f0ff;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            box-shadow: 0 0 8px rgba(0, 240, 255, 0.7);
+            transition: transform 0.1s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 0.5rem;
+        }
+        .panel-glow {
+            box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 4px 20px -2px rgba(0, 0, 0, 0.6);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-slate-900">
+
+    <!-- HEADER / TOP INSTRUMENTATION BAR -->
+    <header class="bg-[#0b111e] border-b border-slate-800 px-4 py-3 sticky top-0 z-30 shadow-lg">
+        <div class="max-w-[1600px] mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <!-- Title & Subtitle -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-cyan-950/80 border border-cyan-500/40 flex items-center justify-center text-cyan-400 font-mono font-bold text-lg shadow-[0_0_12px_rgba(0,240,255,0.2)]">
+                    μ±
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">
+                        Decadimento del Muone &amp; Acquisizione FPGA TDC
+                    </h1>
+                    <p class="text-xs text-slate-400 font-mono">μ± → e± + νₑ/ν̄ₑ + ν̄ᵤ/νᵤ &nbsp;|&nbsp; Scintillatore Plastico + PMT + Discriminatore + TDC + Fondo Combinatoriale</p>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-launch" class="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-950 font-semibold text-xs sm:text-sm transition flex items-center gap-1.5 shadow-[0_0_15px_rgba(0,240,255,0.35)]">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    Lancia Muone
+                </button>
+
+                <button id="btn-burst" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-semibold text-xs sm:text-sm transition flex items-center gap-1.5 shadow-[0_0_12px_rgba(99,102,241,0.35)]">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                    +1000 Eventi (Burst)
+                </button>
+
+                <button id="btn-auto" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-medium text-xs sm:text-sm transition flex items-center gap-2">
+                    <span id="auto-indicator" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    Acquisizione Continua
+                </button>
+
+                <button id="btn-pause" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-medium text-xs sm:text-sm transition flex items-center gap-1.5">
+                    <svg id="icon-pause" class="w-4 h-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
+                    <span id="text-pause">Pausa</span>
+                </button>
+
+                <button id="btn-reset" class="px-3 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/50 text-rose-200 font-medium text-xs sm:text-sm transition flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    Reset Istogramma
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT AREA -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 flex flex-col gap-4">
+
+        <!-- CONTROL STRIP (PARAMETERS) -->
+        <section class="bg-[#0f1623] border border-slate-800 rounded-xl p-3 sm:p-4 panel-glow grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
+            
+            <!-- Parameter 1: Simulation Speed -->
+            <div class="flex flex-col gap-1.5 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
+                <div class="flex justify-between items-center text-xs">
+                    <span class="text-slate-300 font-medium">Velocità Simulazione</span>
+                    <span id="val-speed" class="font-mono text-cyan-400 font-semibold">1.0x (Normale)</span>
+                </div>
+                <input id="slider-speed" type="range" min="0.2" max="10.0" step="0.1" value="1.0" class="w-full">
+                <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span>0.2x Slow-Mo</span>
+                    <span>1.0x</span>
+                    <span>10x Statistica</span>
+                </div>
+            </div>
+
+            <!-- Parameter 2: Discriminator Threshold -->
+            <div class="flex flex-col gap-1.5 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
+                <div class="flex justify-between items-center text-xs">
+                    <span class="text-slate-300 font-medium">Soglia Discriminatore</span>
+                    <span id="val-threshold" class="font-mono text-amber-400 font-semibold">-35 mV</span>
+                </div>
+                <input id="slider-threshold" type="range" min="5" max="110" step="1" value="35" class="w-full">
+                <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span>-5 mV (Rumore)</span>
+                    <span>-35 mV (Ottimale)</span>
+                    <span>-110 mV</span>
+                </div>
+            </div>
+
+            <!-- Parameter 3: Combinatorial Background / Accidental Coincidences -->
+            <div class="flex flex-col gap-1.5 bg-slate-900/60 p-2.5 rounded-lg border border-purple-900/50">
+                <div class="flex justify-between items-center text-xs">
+                    <span class="text-slate-200 font-medium">Fondo Casuale (R<sub>bg</sub>)</span>
+                    <span id="val-bg-rate" class="font-mono text-purple-400 font-semibold">25 kHz (~36%)</span>
+                </div>
+                <input id="slider-bg-rate" type="range" min="0" max="80" step="1" value="25" class="w-full">
+                <div class="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span>0 kHz (Puro)</span>
+                    <span>25 kHz</span>
+                    <span>80 kHz (Alto)</span>
+                </div>
+            </div>
+
+            <!-- Parameter 4: Decay Time Mode -->
+            <div class="flex flex-col gap-1.5 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
+                <div class="flex justify-between items-center text-xs">
+                    <span class="text-slate-300 font-medium">Tempo Decadimento (Δt)</span>
+                    <div class="flex items-center gap-1 bg-slate-950 p-0.5 rounded border border-slate-700">
+                        <button id="mode-random" class="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500 text-slate-950 font-bold transition">Casuale (τ)</button>
+                        <button id="mode-manual" class="px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 hover:text-white transition">Manuale</button>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="slider-dt" type="range" min="0.5" max="14.0" step="0.1" value="2.2" disabled class="w-full opacity-40 transition-opacity">
+                    <span id="val-dt-manual" class="font-mono text-xs text-slate-400 min-w-[48px] text-right">2.2 μs</span>
+                </div>
+                <div class="text-[10px] font-mono text-slate-500 truncate">
+                    P(t) ∝ N₀·e<sup>-t/τ</sup> + B (Uniforme)
+                </div>
+            </div>
+
+            <!-- Live FPGA TDC Readout Box -->
+            <div class="bg-slate-950 border border-cyan-900/60 rounded-lg p-2.5 flex flex-col justify-between relative overflow-hidden">
+                <div class="flex justify-between items-center">
+                    <span class="text-[11px] font-mono uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                        <span id="fpga-led" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        FPGA TDC (100 MHz)
+                    </span>
+                    <span id="fpga-state-badge" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">IDLE</span>
+                </div>
+                <div class="mt-1 flex items-baseline justify-between">
+                    <div>
+                        <span class="text-[10px] text-slate-500 font-mono block">Δt MISURATO</span>
+                        <span id="fpga-measured-dt" class="text-xl sm:text-2xl font-mono font-bold text-emerald-400 tracking-tight">--- μs</span>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-[10px] text-slate-500 font-mono block">CICLI (10 ns)</span>
+                        <span id="fpga-cycles" class="text-sm font-mono font-semibold text-amber-300">0</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TWO MAIN PANELS: LEFT (DETECTOR PHYSICS) & RIGHT (OSCILLOSCOPE / FPGA SIGNALS) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            
+            <!-- LEFT PANEL: SCINTILLATION DETECTOR & PMT (5 cols on lg) -->
+            <div class="lg:col-span-5 bg-[#0f1623] border border-slate-800 rounded-xl p-3 sm:p-4 panel-glow flex flex-col">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div>
+                        <h2 class="text-sm sm:text-base font-semibold text-white flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                            1. Rivelatore a Scintillazione &amp; PMT
+                        </h2>
+                        <p class="text-[11px] text-slate-400">Arresto μ± (segnale) vs 2ª particella passante (fondo casuale)</p>
+                    </div>
+                    <span id="detector-status" class="font-mono text-[11px] px-2 py-1 rounded bg-slate-900 border border-slate-700 text-cyan-300 whitespace-nowrap">
+                        In attesa di μ±
+                    </span>
+                </div>
+
+                <!-- Detector Canvas Wrapper -->
+                <div class="canvas-container min-h-[340px] sm:min-h-[400px] lg:min-h-[430px] bg-[#070b12] rounded-lg border border-slate-800/90 overflow-hidden">
+                    <canvas id="canvas-detector"></canvas>
+                </div>
+
+                <!-- Physics Legend -->
+                <div class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono bg-slate-900/70 p-2 rounded-lg border border-slate-800">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-full bg-cyan-400 inline-block shadow-[0_0_6px_#00f0ff]"></span>
+                        <span class="text-slate-300">Muone μ±</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-full bg-amber-400 inline-block shadow-[0_0_6px_#ffb703]"></span>
+                        <span class="text-slate-300">Decad. e±</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-full bg-fuchsia-400 inline-block shadow-[0_0_6px_#e879f9]"></span>
+                        <span class="text-slate-300">Fondo (2° μ)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-4 border-t-2 border-dashed border-purple-400 inline-block"></span>
+                        <span class="text-slate-300">Neutrini ν</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT PANEL: DIGITAL OSCILLOSCOPE & FPGA LOGIC ANALYZER (7 cols on lg) -->
+            <div class="lg:col-span-7 bg-[#0f1623] border border-slate-800 rounded-xl p-3 sm:p-4 panel-glow flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div>
+                        <h2 class="text-sm sm:text-base font-semibold text-white flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                            2. Oscilloscopio &amp; Analizzatore Logico FPGA
+                        </h2>
+                        <p class="text-[11px] text-slate-400">Base dei tempi: 16.0 μs full-scale (2.0 μs/div) &nbsp;|&nbsp; Finestra Gate TDC: 15.0 μs</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] font-mono">
+                        <span class="text-cyan-400">CH1: PMT Analog</span>
+                        <span class="text-amber-400">CH2: Discr. TTL</span>
+                        <span class="text-emerald-400">CH3: FPGA Gate</span>
+                    </div>
+                </div>
+
+                <!-- Scope Canvas Wrapper -->
+                <div class="canvas-container min-h-[340px] sm:min-h-[400px] lg:min-h-[430px] bg-[#060a10] rounded-lg border border-slate-800/90 overflow-hidden">
+                    <canvas id="canvas-scope"></canvas>
+                </div>
+
+                <!-- Timing Markers Summary -->
+                <div class="mt-3 grid grid-cols-3 gap-2 text-[11px] font-mono bg-slate-900/70 p-2 rounded-lg border border-slate-800">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between px-1">
+                        <span class="text-slate-400">START (t₁ ingresso μ):</span>
+                        <span id="marker-t1" class="text-cyan-300 font-semibold">--.-- μs</span>
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between px-1 border-l border-slate-800">
+                        <span class="text-slate-400">STOP (t₂ secondo hit):</span>
+                        <span id="marker-t2" class="text-amber-300 font-semibold">--.-- μs</span>
+                    </div>
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between px-1 border-l border-slate-800">
+                        <span class="text-slate-400">Origine STOP:</span>
+                        <span id="trigger-status" class="text-emerald-400 font-semibold">PRONTO</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM SECTION: DECAY TIME HISTOGRAM & PHYSICS EXPLANATION -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            
+            <!-- HISTOGRAM PANEL (8 cols on lg) -->
+            <div class="lg:col-span-8 bg-[#0f1623] border border-slate-800 rounded-xl p-3 sm:p-4 panel-glow flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                        <h3 class="text-sm sm:text-base font-semibold text-white flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                            3. Spettro Temporale Δt: Esponenziale + Fondo Combinatoriale
+                        </h3>
+                        <p class="text-[11px] text-slate-400">Modello di fit: <span class="font-mono text-cyan-300">N(t) = N₀·e<sup>-t/τ</sup> + B</span> &nbsp;(coda piatta per t ≫ τ dovuta alle coincidenze casuali)</p>
+                    </div>
+                    
+                    <div class="flex flex-wrap items-center gap-2">
+                        <!-- Selettore Scala Y: Lineare / Logaritmica -->
+                        <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 font-mono text-[11px]" role="group" aria-label="Scala asse Y istogramma">
+                            <span class="text-slate-500 px-1.5 hidden sm:inline">Scala Y:</span>
+                            <button id="btn-scale-lin" class="px-2.5 py-0.5 rounded bg-emerald-500 text-slate-950 font-bold transition">Lin</button>
+                            <button id="btn-scale-log" class="px-2.5 py-0.5 rounded text-slate-400 hover:text-white transition">Log</button>
+                        </div>
+
+                        <!-- Statistical Fit Readout -->
+                        <div class="flex flex-wrap items-center gap-2.5 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800 font-mono text-xs">
+                            <div>
+                                <span class="text-slate-400">Eventi:</span>
+                                <span id="stat-count" class="text-white font-bold ml-1">0</span>
+                            </div>
+                            <div class="border-l border-slate-800 pl-2.5">
+                                <span class="text-slate-400">Fondo B:</span>
+                                <span id="stat-pedestal" class="text-fuchsia-400 font-bold ml-1">0.0/bin</span>
+                            </div>
+                            <div class="border-l border-slate-800 pl-2.5" title="Vita media estratta sottraendo il piedistallo B">
+                                <span class="text-slate-400">τ Fit (con B):</span>
+                                <span id="stat-tau" class="text-emerald-400 font-bold ml-1">--- μs</span>
+                            </div>
+                            <div class="border-l border-slate-800 pl-2.5" title="Media semplice senza sottrarre il fondo B (distorta)">
+                                <span class="text-slate-400">τ Naive:</span>
+                                <span id="stat-tau-naive" class="text-rose-400 font-semibold ml-1">--- μs</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Histogram Canvas -->
+                <div class="canvas-container h-[240px] sm:h-[270px] bg-[#070b12] rounded-lg border border-slate-800/90 overflow-hidden">
+                    <canvas id="canvas-histogram"></canvas>
+                </div>
+            </div>
+
+            <!-- DIDACTIC / EXPERIMENTAL NOTES PANEL (4 cols on lg) -->
+            <div class="lg:col-span-4 bg-[#0f1623] border border-slate-800 rounded-xl p-3 sm:p-4 panel-glow flex flex-col justify-between text-xs text-slate-300 space-y-3">
+                <div>
+                    <h3 class="text-sm font-semibold text-white mb-2 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-fuchsia-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        Perché emerge il Piedistallo Costante B?
+                    </h3>
+                    <ul class="space-y-2 text-[11.5px] leading-relaxed text-slate-300">
+                        <li class="flex gap-2">
+                            <span class="font-mono text-cyan-400 font-bold">01.</span>
+                            <span><strong>Segnale Vero (Esponenziale):</strong> Il muone si arresta e decade secondo la legge radioattiva $N_0 e^{-t/\tau}$ con $\tau = 2.197\,\mu\text{s}$. Per $t > 10\,\mu\text{s}$ la probabilità di decadimento è quasi nulla.</span>
+                        </li>
+                        <li class="flex gap-2">
+                            <span class="font-mono text-fuchsia-400 font-bold">02.</span>
+                            <span><strong>Coincidenze Casuali (Fondo B):</strong> Raggi cosmici scorrelati attraversano lo scintillatore con tasso poissoniano $R_{\text{bg}}$. Se una 2ª particella passa mentre il Gate FPGA è aperto, genera un falso <code>STOP</code> distribuito <em>uniformemente</em> nel tempo.</span>
+                        </li>
+                        <li class="flex gap-2">
+                            <span class="font-mono text-emerald-400 font-bold">03.</span>
+                            <span><strong>Analisi Dati:</strong> Se si ignora il fondo ($\tau_{\text{naive}}$), la vita media viene sovrastimata. Sottraendo il piedistallo $B$ misurato nella coda piatta ($t \in [10, 15]\,\mu\text{s}$), si recupera il valore reale di $\tau$.</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 font-mono text-[11px] text-slate-400">
+                    <div class="flex justify-between text-slate-300 mb-1">
+                        <span>Distribuzione Totale:</span>
+                        <span class="text-cyan-300">N(t) = N₀·e<sup>-t/τ</sup> + B</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Vita media μ (PDG):</span>
+                        <span class="text-emerald-300">2.19698 μs</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        /**
+         * SIMULAZIONE INTERATTIVA DEL DECADIMENTO DEL MUONE CON FONDO COMBINATORIALE
+         * - Finestra oscilloscopio: 16.0 us (per osservare chiaramente sia il decadimento che la coda piatta t > 10 us)
+         * - Competizione temporale (Processo di Poisson):
+         *   1) Tempo di decadimento vero: t_decay ~ Exp(tau = 2.197 us)
+         *   2) Tempo di arrivo seconda particella scorrelata: t_bg ~ Exp(R_bg)
+         *   Il primo evento che accade chiude il GATE FPGA!
+         *   Poiché le particelle di fondo arrivano a tasso costante R_bg, la distribuzione risultante
+         *   condizionata all'osservazione è la somma di un esponenziale decrescente + una costante B.
+         */
+
+        // --- COSTANTI FISICHE E DI CONFIGURAZIONE ---
+        const TAU_THEORETICAL = 2.197; // Vita media del muone in microsecondi (us)
+        const SCOPE_TOTAL_TIME = 16.0; // Finestra temporale oscilloscopio (16.0 us)
+        const T1_FIXED = 1.0;          // Istante di arrivo del primo muone (START) a 1.0 us
+        const GATE_MAX_WINDOW = 15.0;  // Finestra massima di misura TDC (da 1.0 us a 16.0 us -> 15.0 us)
+        const FPGA_CLOCK_MHZ = 100;    // Clock FPGA 100 MHz (passo 10 ns = 0.01 us)
+        const HIST_MAX_TIME = 15.0;    // Asse X istogramma fino a 15.0 us
+        const HIST_BINS = 30;          // 30 bin da 0.5 us ciascuno
+
+        // --- STATO GLOBALE DELLA SIMULAZIONE ---
+        const state = {
+            isRunning: true,
+            autoMode: false,
+            speed: 1.0,
+            thresholdMv: 35,           // Soglia discriminatore in mV (-thresholdMv)
+            bgRateKhz: 25,             // Rate particelle di fondo scorrelate in kHz (1 kHz = 0.001 eventi/us)
+            dtMode: 'random',          // 'random' | 'manual'
+            manualDt: 2.2,             // us
+            
+            // Stato dell'evento corrente
+            phase: 'IDLE',             // 'IDLE' | 'MUON_ENTERING' | 'MUON_STOPPED' | 'EVENT_COMPLETED'
+            simTime: 0,                // Tempo simulato corrente (da 0 a 16.5 us)
+            eventDeltaT: 2.2,          // Istante effettivo del 2° impulso relativo a T1_FIXED (us)
+            isAccidentalCoincidence: false, // true = 2ª particella scorrelata (fondo), false = decadimento vero
+            secondPulseAmplitude: 1.0, // Ampiezza relativa del secondo impulso
+            muonCharge: 'μ⁺',
+            stopXRatio: 0.45,
+            stopYRatio: 0.5,
+            decayAngle: 0,
+            
+            // Geometria della 2ª particella passante (in caso di coincidenza casuale)
+            bgEntryXRatio: 0.2,
+            bgExitXRatio: 0.85,
+            
+            // Flag di acquisizione per l'evento corrente
+            t1Triggered: false,
+            t2Triggered: false,
+            t1Measured: null,
+            t2Measured: null,
+            eventRecorded: false,
+            falseTriggerOccurred: false,
+
+            // Particelle visive
+            photons: [],
+            photoelectrons: [],
+            neutrinos: [],
+            noiseBuffer: new Float32Array(1200),
+            
+            // Dati statistici raccolti dalla FPGA
+            histScale: 'linear',       // 'linear' | 'log'
+            lastMeasuredDt: null,      // Ultimo Δt registrato (evidenziato sull'istogramma)
+            measurements: [],          // Array di { dt, isBackground }
+            histogramSignalBins: new Array(HIST_BINS).fill(0), // Conteggi da decadimenti veri
+            histogramBgBins: new Array(HIST_BINS).fill(0)      // Conteggi da coincidenze casuali
+        };
+
+        // --- RIFERIMENTI DOM ---
+        const canvasDetector = document.getElementById('canvas-detector');
+        const ctxDet = canvasDetector.getContext('2d');
+        const canvasScope = document.getElementById('canvas-scope');
+        const ctxScope = canvasScope.getContext('2d');
+        const canvasHist = document.getElementById('canvas-histogram');
+        const ctxHist = canvasHist.getContext('2d');
+
+        // UI Elements
+        const btnLaunch = document.getElementById('btn-launch');
+        const btnBurst = document.getElementById('btn-burst');
+        const btnAuto = document.getElementById('btn-auto');
+        const autoIndicator = document.getElementById('auto-indicator');
+        const btnPause = document.getElementById('btn-pause');
+        const textPause = document.getElementById('text-pause');
+        const btnReset = document.getElementById('btn-reset');
+
+        const sliderSpeed = document.getElementById('slider-speed');
+        const valSpeed = document.getElementById('val-speed');
+        const sliderThreshold = document.getElementById('slider-threshold');
+        const valThreshold = document.getElementById('val-threshold');
+        const sliderBgRate = document.getElementById('slider-bg-rate');
+        const valBgRate = document.getElementById('val-bg-rate');
+        const btnModeRandom = document.getElementById('mode-random');
+        const btnModeManual = document.getElementById('mode-manual');
+        const sliderDt = document.getElementById('slider-dt');
+        const valDtManual = document.getElementById('val-dt-manual');
+
+        const fpgaLed = document.getElementById('fpga-led');
+        const fpgaStateBadge = document.getElementById('fpga-state-badge');
+        const fpgaMeasuredDt = document.getElementById('fpga-measured-dt');
+        const fpgaCycles = document.getElementById('fpga-cycles');
+        const detectorStatus = document.getElementById('detector-status');
+        const markerT1 = document.getElementById('marker-t1');
+        const markerT2 = document.getElementById('marker-t2');
+        const triggerStatus = document.getElementById('trigger-status');
+
+        const statCount = document.getElementById('stat-count');
+        const statPedestal = document.getElementById('stat-pedestal');
+        const statTau = document.getElementById('stat-tau');
+        const statTauNaive = document.getElementById('stat-tau-naive');
+
+        const btnScaleLin = document.getElementById('btn-scale-lin');
+        const btnScaleLog = document.getElementById('btn-scale-log');
+
+        // --- GESTIONE RESPONSIVE DEI CANVAS ---
+        function resizeCanvases() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            [
+                { canvas: canvasDetector, ctx: ctxDet },
+                { canvas: canvasScope, ctx: ctxScope },
+                { canvas: canvasHist, ctx: ctxHist }
+            ].forEach(({ canvas, ctx }) => {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                canvas.width = Math.max(10, Math.floor(rect.width * dpr));
+                canvas.height = Math.max(10, Math.floor(rect.height * dpr));
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            });
+            drawHistogramCanvas();
+        }
+        window.addEventListener('resize', resizeCanvases);
+
+        // --- GENERAZIONE RUMORE TERMICO PMT ---
+        function generateNoiseBuffer() {
+            for (let i = 0; i < state.noiseBuffer.length; i++) {
+                const u1 = Math.max(1e-6, Math.random());
+                const u2 = Math.random();
+                const z0 = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+                state.noiseBuffer[i] = z0 * 2.8;
+            }
+        }
+
+        // --- GENERATORE FISICO DEGLI EVENTI (SEGNALE + FONDO COMBINATORIALE) ---
+        function generatePhysicalEventOutcome() {
+            // 1. Tempo di decadimento intrinseco del muone
+            let tDecay;
+            if (state.dtMode === 'random') {
+                const u = Math.max(1e-7, 1 - Math.random());
+                tDecay = -TAU_THEORETICAL * Math.log(u);
+            } else {
+                tDecay = state.manualDt;
+            }
+
+            // 2. Tempo di arrivo di una seconda particella cosmica scorrelata (Processo di Poisson)
+            // Un rate di R_bg [kHz] corrisponde a lambda_bg = R_bg * 1e-3 [eventi / us].
+            // Per riprodurre chiaramente sia l'esponenziale che il piedistallo costante B nella finestra
+            // di 15 us, modelliamo il rate di coincidenza casuale nella finestra di Gate.
+            let tBg = Infinity;
+            if (state.bgRateKhz > 0) {
+                const lambdaBgPerUs = state.bgRateKhz * 0.0014; // eventi/us
+                const uBg = Math.max(1e-7, 1 - Math.random());
+                tBg = -Math.log(uBg) / lambdaBgPerUs;
+            }
+
+            // Vince il primo evento che chiude il Gate della FPGA
+            if (tBg < tDecay && tBg < GATE_MAX_WINDOW) {
+                return {
+                    deltaT: tBg,
+                    isAccidental: true,
+                    pulseAmpFactor: 0.95 + Math.random() * 0.35 // MIP passante
+                };
+            } else {
+                return {
+                    deltaT: tDecay,
+                    isAccidental: false,
+                    pulseAmpFactor: 0.72 + Math.random() * 0.45 // Elettrone di Michel
+                };
+            }
+        }
+
+        // --- AVVIO NUOVO EVENTO MUONE ---
+        function launchNewMuon() {
+            state.phase = 'MUON_ENTERING';
+            state.simTime = 0;
+            state.t1Triggered = false;
+            state.t2Triggered = false;
+            state.t1Measured = null;
+            state.t2Measured = null;
+            state.eventRecorded = false;
+            state.falseTriggerOccurred = false;
+
+            const outcome = generatePhysicalEventOutcome();
+            state.eventDeltaT = outcome.deltaT;
+            state.isAccidentalCoincidence = outcome.isAccidental;
+            state.secondPulseAmplitude = outcome.pulseAmpFactor;
+
+            state.muonCharge = Math.random() < 0.55 ? 'μ⁺' : 'μ⁻';
+            state.stopXRatio = 0.28 + Math.random() * 0.42;
+            state.stopYRatio = 0.28 + Math.random() * 0.44;
+            state.decayAngle = (Math.random() - 0.5) * 1.4;
+
+            state.bgEntryXRatio = 0.15 + Math.random() * 0.65;
+            state.bgExitXRatio = Math.min(0.88, Math.max(0.12, state.bgEntryXRatio + (Math.random() - 0.5) * 0.3));
+
+            state.photons = [];
+            state.photoelectrons = [];
+            state.neutrinos = [];
+            generateNoiseBuffer();
+
+            // Reset UI markers
+            markerT1.textContent = '--.-- μs';
+            markerT2.textContent = '--.-- μs';
+            fpgaMeasuredDt.textContent = '--- μs';
+            fpgaCycles.textContent = '0';
+            fpgaStateBadge.textContent = 'ARMED';
+            fpgaStateBadge.className = 'text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-950 text-cyan-300 border border-cyan-700/50';
+            fpgaLed.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-ping';
+            triggerStatus.textContent = 'ATTESA START';
+            triggerStatus.className = 'text-cyan-400 font-semibold';
+        }
+
+        // --- EMISSIONE FOTONI DI SCINTILLAZIONE E FOTOELETTRONI ---
+        function spawnScintillationBurst(xRatio, yRatio, count, color = '#7dd3fc') {
+            for (let i = 0; i < count; i++) {
+                const angle = (Math.random() - 0.5) * Math.PI * 1.15;
+                const speed = 130 + Math.random() * 110;
+                state.photons.push({
+                    xRatio,
+                    yRatio,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    life: 1.0,
+                    color
+                });
+            }
+        }
+
+        function spawnPhotoelectrons(count, color = '#38bdf8') {
+            for (let i = 0; i < count; i++) {
+                state.photoelectrons.push({
+                    stage: Math.random() * 0.8,
+                    offsetY: (Math.random() - 0.5) * 26,
+                    speed: 2.2 + Math.random() * 0.9,
+                    color
+                });
+            }
+        }
+
+        function spawnNeutrinos(xRatio, yRatio) {
+            const angles = [state.decayAngle + 2.35, state.decayAngle - 2.35];
+            angles.forEach((ang, idx) => {
+                state.neutrinos.push({
+                    xRatio,
+                    yRatio,
+                    vx: Math.cos(ang) * 240,
+                    vy: Math.sin(ang) * 240,
+                    label: idx === 0 ? 'νₑ' : 'ν̄ᵤ',
+                    life: 1.0
+                });
+            });
+        }
+
+        // --- CALCOLO FORMA D'ONDA ANALOGICA PMT ---
+        function getPmtSignalMv(t) {
+            const idx = Math.min(state.noiseBuffer.length - 1, Math.max(0, Math.floor((t / SCOPE_TOTAL_TIME) * state.noiseBuffer.length)));
+            let v = state.noiseBuffer[idx];
+
+            // 1. Impulso di arresto del primo muone a t = T1_FIXED (ampiezza ~ -95 mV)
+            if (t >= T1_FIXED) {
+                const dt1 = t - T1_FIXED;
+                const pulse1 = -95 * (Math.exp(-dt1 / 0.16) - Math.exp(-dt1 / 0.025)) * 1.55;
+                v += Math.min(0, pulse1);
+            }
+
+            // 2. Secondo impulso (decadimento elettrone OPPURE coincidenza casuale) a t = T1_FIXED + eventDeltaT
+            const t2 = T1_FIXED + state.eventDeltaT;
+            if (t >= t2) {
+                const dt2 = t - t2;
+                const amp2 = -85 * state.secondPulseAmplitude;
+                const pulse2 = amp2 * (Math.exp(-dt2 / 0.15) - Math.exp(-dt2 / 0.024)) * 1.55;
+                v += Math.min(0, pulse2);
+            }
+
+            return v;
+        }
+
+        // --- REGISTRAZIONE NELL'ISTOGRAMMA E FIT ESPONENZIALE + COSTANTE B ---
+        function recordMeasurement(dt, isBackground) {
+            if (dt <= 0 || dt >= HIST_MAX_TIME) return;
+            state.lastMeasuredDt = dt;
+            state.measurements.push({ dt, isBackground });
+            const binWidth = HIST_MAX_TIME / HIST_BINS;
+            const binIdx = Math.floor(dt / binWidth);
+            if (binIdx >= 0 && binIdx < HIST_BINS) {
+                if (isBackground) {
+                    state.histogramBgBins[binIdx]++;
+                } else {
+                    state.histogramSignalBins[binIdx]++;
+                }
+            }
+            updateStatisticsReadout();
+        }
+
+        // --- STIMA ANALITICA DEL FIT N(t) = N0 * exp(-t / tau) + B ---
+        function computeExponentialPlusConstantFit() {
+            const nTotal = state.measurements.length;
+            if (nTotal === 0) return null;
+
+            const binWidth = HIST_MAX_TIME / HIST_BINS;
+            const totalBins = state.histogramSignalBins.map((s, i) => s + state.histogramBgBins[i]);
+
+            // 1. Stima del piedistallo costante B dalla coda piatta (t >= 10.0 us -> ultimi 10 bin)
+            const tailStartBin = Math.floor(10.0 / binWidth);
+            let tailSum = 0;
+            let tailBinsCount = 0;
+            for (let b = tailStartBin; b < HIST_BINS; b++) {
+                tailSum += totalBins[b];
+                tailBinsCount++;
+            }
+            const pedestalB = tailBinsCount > 0 ? tailSum / tailBinsCount : 0;
+
+            // 2. Media naive (senza sottrazione del fondo B -> distorta verso l'alto)
+            const sumDtAll = state.measurements.reduce((acc, m) => acc + m.dt, 0);
+            const tauNaive = sumDtAll / nTotal;
+
+            // 3. Stima di tau dopo sottrazione del piedistallo B nei bin dell'esponenziale (t < 9.0 us)
+            const sigEndBin = Math.floor(9.0 / binWidth);
+            let weightedTimeSum = 0;
+            let netSignalSum = 0;
+            for (let b = 0; b < sigEndBin; b++) {
+                const tCenter = (b + 0.5) * binWidth;
+                const netCount = Math.max(0, totalBins[b] - pedestalB);
+                weightedTimeSum += netCount * tCenter;
+                netSignalSum += netCount;
+            }
+
+            let tauFit = TAU_THEORETICAL;
+            if (netSignalSum > 3) {
+                const meanNetT = weightedTimeSum / netSignalSum;
+                // Correzione per finestra troncata [0, 9 us]
+                tauFit = Math.max(0.4, Math.min(8.0, meanNetT * 1.04));
+            }
+
+            // 4. Ampiezza N0 coerente con l'integrale del segnale netto
+            const n0 = netSignalSum > 0
+                ? (netSignalSum * binWidth) / (tauFit * (1 - Math.exp(-9.0 / tauFit)))
+                : 0;
+
+            return { pedestalB, tauFit, tauNaive, n0 };
+        }
+
+        function updateStatisticsReadout() {
+            const n = state.measurements.length;
+            statCount.textContent = n;
+            const fit = computeExponentialPlusConstantFit();
+            if (!fit) {
+                statPedestal.textContent = '0.0/bin';
+                statTau.textContent = '--- μs';
+                statTauNaive.textContent = '--- μs';
+                return;
+            }
+            statPedestal.textContent = `${fit.pedestalB.toFixed(1)}/bin`;
+            statTau.textContent = n >= 10 ? `${fit.tauFit.toFixed(2)} μs` : '--- μs';
+            statTauNaive.textContent = n >= 10 ? `${fit.tauNaive.toFixed(2)} μs` : '--- μs';
+        }
+
+        // --- SIMULAZIONE VELOCE (BURST 1000 EVENTI) ---
+        function runBurstSimulation(numEvents = 1000) {
+            for (let i = 0; i < numEvents; i++) {
+                const outcome = generatePhysicalEventOutcome();
+                const peakMv = 85 * outcome.pulseAmpFactor;
+                if (state.thresholdMv <= peakMv) {
+                    const clockCycles = Math.round(outcome.deltaT * FPGA_CLOCK_MHZ);
+                    const fpgaDt = clockCycles / FPGA_CLOCK_MHZ;
+                    if (fpgaDt > 0 && fpgaDt < HIST_MAX_TIME) {
+                        state.lastMeasuredDt = fpgaDt;
+                        state.measurements.push({ dt: fpgaDt, isBackground: outcome.isAccidental });
+                        const binWidth = HIST_MAX_TIME / HIST_BINS;
+                        const binIdx = Math.floor(fpgaDt / binWidth);
+                        if (binIdx >= 0 && binIdx < HIST_BINS) {
+                            if (outcome.isAccidental) state.histogramBgBins[binIdx]++;
+                            else state.histogramSignalBins[binIdx]++;
+                        }
+                    }
+                }
+            }
+            updateStatisticsReadout();
+        }
+
+        // --- AGGIORNAMENTO FISICA E LOGICA FPGA PER FRAME ---
+        let lastFrameTime = performance.now();
+
+        function updateSimulation(dtRealSec) {
+            if (!state.isRunning) return;
+
+            // Avanzamento tempo simulato (in microsecondi)
+            const simDeltaUs = dtRealSec * 2.6 * state.speed;
+            const prevTime = state.simTime;
+            state.simTime += simDeltaUs;
+
+            const t2Actual = T1_FIXED + state.eventDeltaT;
+
+            // Fase 1: Muone entra nello scintillatore e si arresta a t = T1_FIXED
+            if (prevTime < T1_FIXED && state.simTime >= T1_FIXED) {
+                state.phase = 'MUON_STOPPED';
+                spawnScintillationBurst(state.stopXRatio, state.stopYRatio, 26, '#38bdf8');
+                spawnPhotoelectrons(12, '#38bdf8');
+            }
+
+            // Controllo trigger START sul fronte di discesa sotto -thresholdMv
+            if (!state.t1Triggered && state.simTime >= T1_FIXED) {
+                const vNow = getPmtSignalMv(state.simTime);
+                if (vNow <= -state.thresholdMv) {
+                    state.t1Triggered = true;
+                    state.t1Measured = T1_FIXED;
+                    markerT1.textContent = `${state.t1Measured.toFixed(2)} μs`;
+                    fpgaStateBadge.textContent = 'COUNTING';
+                    fpgaStateBadge.className = 'text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-600/60';
+                    fpgaLed.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
+                    triggerStatus.textContent = 'GATE APERTO';
+                    triggerStatus.className = 'text-amber-400 font-semibold';
+                }
+            }
+
+            // Falsi trigger sul rumore termico se la soglia è troppo bassa (< 10 mV)
+            if (state.t1Triggered && !state.t2Triggered && state.simTime > T1_FIXED + 0.35 && state.simTime < t2Actual - 0.1) {
+                const vNoise = getPmtSignalMv(state.simTime);
+                if (vNoise <= -state.thresholdMv) {
+                    state.t2Triggered = true;
+                    state.falseTriggerOccurred = true;
+                    state.t2Measured = state.simTime;
+                    const measuredDt = state.t2Measured - state.t1Measured;
+                    const cycles = Math.round(measuredDt * FPGA_CLOCK_MHZ);
+                    markerT2.textContent = `${state.t2Measured.toFixed(2)} μs`;
+                    fpgaMeasuredDt.textContent = `${(cycles / FPGA_CLOCK_MHZ).toFixed(2)} μs`;
+                    fpgaCycles.textContent = cycles;
+                    fpgaStateBadge.textContent = 'NOISE STOP';
+                    fpgaStateBadge.className = 'text-[10px] font-mono px-1.5 py-0.2 rounded bg-rose-950 text-rose-300 border border-rose-700';
+                    triggerStatus.textContent = 'FALSO RUMORE!';
+                    triggerStatus.className = 'text-rose-400 font-semibold';
+                    if (!state.eventRecorded) {
+                        state.eventRecorded = true;
+                        recordMeasurement(cycles / FPGA_CLOCK_MHZ, true);
+                    }
+                }
+            }
+
+            // Fase 2: Secondo impulso (Decadimento vero OPPURE Coincidenza casuale) a t = t2Actual
+            if (prevTime < t2Actual && state.simTime >= t2Actual) {
+                state.phase = 'EVENT_COMPLETED';
+                if (state.isAccidentalCoincidence) {
+                    // 2ª particella cosmica passante (fucsia)
+                    const midX = (state.bgEntryXRatio + state.bgExitXRatio) * 0.5;
+                    spawnScintillationBurst(midX, 0.5, 24, '#e879f9');
+                    spawnPhotoelectrons(12, '#e879f9');
+                } else {
+                    // Decadimento reale del muone in e± + 2 neutrini
+                    spawnScintillationBurst(state.stopXRatio, state.stopYRatio, 24, '#fbbf24');
+                    spawnPhotoelectrons(11, '#fbbf24');
+                    spawnNeutrinos(state.stopXRatio, state.stopYRatio);
+                }
+            }
+
+            // Controllo trigger STOP su t2Actual
+            if (state.t1Triggered && !state.t2Triggered && state.simTime >= t2Actual && t2Actual <= SCOPE_TOTAL_TIME) {
+                const vNow = getPmtSignalMv(state.simTime);
+                if (vNow <= -state.thresholdMv) {
+                    state.t2Triggered = true;
+                    state.t2Measured = t2Actual;
+                    const rawDt = state.t2Measured - state.t1Measured;
+                    const cycles = Math.round(rawDt * FPGA_CLOCK_MHZ);
+                    const quantizedDt = cycles / FPGA_CLOCK_MHZ;
+
+                    markerT2.textContent = `${state.t2Measured.toFixed(2)} μs`;
+                    fpgaMeasuredDt.textContent = `${quantizedDt.toFixed(2)} μs`;
+                    fpgaCycles.textContent = cycles;
+                    fpgaLed.className = 'w-2 h-2 rounded-full bg-emerald-400';
+
+                    if (state.isAccidentalCoincidence) {
+                        fpgaStateBadge.textContent = 'BG STOP';
+                        fpgaStateBadge.className = 'text-[10px] font-mono px-1.5 py-0.2 rounded bg-fuchsia-950 text-fuchsia-300 border border-fuchsia-600/60';
+                        triggerStatus.textContent = 'FONDO CASUALE';
+                        triggerStatus.className = 'text-fuchsia-400 font-semibold';
+                    } else {
+                        fpgaStateBadge.textContent = 'CAPTURED';
+                        fpgaStateBadge.className = 'text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-600/60';
+                        triggerStatus.textContent = 'DECADIMENTO μ';
+                        triggerStatus.className = 'text-emerald-400 font-semibold';
+                    }
+
+                    if (!state.eventRecorded) {
+                        state.eventRecorded = true;
+                        recordMeasurement(quantizedDt, state.isAccidentalCoincidence);
+                    }
+                }
+            }
+
+            // Timeout Gate se non arriva lo STOP entro fine finestra
+            if (state.t1Triggered && !state.t2Triggered && state.simTime >= SCOPE_TOTAL_TIME) {
+                fpgaStateBadge.textContent = 'TIMEOUT';
+                fpgaStateBadge.className = 'text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-amber-300';
+                triggerStatus.textContent = 'GATE TIMEOUT';
+                triggerStatus.className = 'text-amber-400 font-semibold';
+            }
+
+            // Contatore cicli live mentre il Gate è aperto
+            if (state.t1Triggered && !state.t2Triggered && state.simTime <= SCOPE_TOTAL_TIME) {
+                const liveDt = Math.max(0, state.simTime - state.t1Measured);
+                const liveCycles = Math.floor(liveDt * FPGA_CLOCK_MHZ);
+                fpgaMeasuredDt.textContent = `${liveDt.toFixed(2)} μs`;
+                fpgaCycles.textContent = liveCycles;
+            }
+
+            // Aggiornamento stato testuale pannello sinistro
+            if (state.simTime < T1_FIXED) {
+                detectorStatus.textContent = `Ingresso ${state.muonCharge}...`;
+            } else if (state.simTime < t2Actual) {
+                const waitUs = (state.simTime - T1_FIXED).toFixed(2);
+                detectorStatus.textContent = `${state.muonCharge} a riposo (${waitUs} μs)`;
+            } else if (state.isAccidentalCoincidence) {
+                detectorStatus.textContent = `2ª particella passante (Fondo)`;
+            } else {
+                detectorStatus.textContent = `Decaduto → e± + ν + ν̄`;
+            }
+
+            // Aggiornamento particelle ottiche (fotoni, fotoelettroni, neutrini)
+            state.photons.forEach(p => {
+                p.xRatio += (p.vx * dtRealSec) / 380;
+                p.yRatio += (p.vy * dtRealSec) / 260;
+                p.life -= dtRealSec * 1.45;
+            });
+            state.photons = state.photons.filter(p => p.life > 0 && p.xRatio < 1.05);
+
+            state.photoelectrons.forEach(pe => {
+                pe.stage += dtRealSec * pe.speed;
+            });
+            state.photoelectrons = state.photoelectrons.filter(pe => pe.stage < 1.0);
+
+            state.neutrinos.forEach(n => {
+                n.xRatio += (n.vx * dtRealSec) / 380;
+                n.yRatio += (n.vy * dtRealSec) / 260;
+                n.life -= dtRealSec * 1.1;
+            });
+            state.neutrinos = state.neutrinos.filter(n => n.life > 0);
+
+            // Rilancio automatico in modalità acquisizione continua
+            if (state.simTime > SCOPE_TOTAL_TIME + 0.8) {
+                if (state.autoMode) {
+                    launchNewMuon();
+                } else {
+                    state.simTime = SCOPE_TOTAL_TIME + 0.8;
+                }
+            }
+        }
+
+        // =========================================================================
+        // 1. RENDERING PANNELLO SINISTRO: RIVELATORE A SCINTILLAZIONE & PMT
+        // =========================================================================
+        function drawDetectorCanvas() {
+            const w = canvasDetector.clientWidth;
+            const h = canvasDetector.clientHeight;
+            ctxDet.clearRect(0, 0, w, h);
+
+            // Sfondo sottile a griglia tecnica
+            ctxDet.strokeStyle = 'rgba(30, 41, 59, 0.35)';
+            ctxDet.lineWidth = 1;
+            for (let gx = 0; gx < w; gx += 28) {
+                ctxDet.beginPath();
+                ctxDet.moveTo(gx, 0);
+                ctxDet.lineTo(gx, h);
+                ctxDet.stroke();
+            }
+            for (let gy = 0; gy < h; gy += 28) {
+                ctxDet.beginPath();
+                ctxDet.moveTo(0, gy);
+                ctxDet.lineTo(w, gy);
+                ctxDet.stroke();
+            }
+
+            // Geometria blocchi: Scintillatore (sinistra), Guida di luce (centro), PMT (destra)
+            const padX = 18;
+            const scintX = padX;
+            const scintY = h * 0.22;
+            const scintW = w * 0.50;
+            const scintH = h * 0.56;
+
+            const guideX = scintX + scintW;
+            const guideW = w * 0.11;
+
+            const pmtX = guideX + guideW;
+            const pmtW = w - pmtX - padX;
+            const pmtY = h * 0.30;
+            const pmtH = h * 0.40;
+
+            // 1. Blocco Scintillatore Plastico (BC-408)
+            const scintGrad = ctxDet.createLinearGradient(scintX, scintY, scintX, scintY + scintH);
+            scintGrad.addColorStop(0, 'rgba(14, 116, 144, 0.22)');
+            scintGrad.addColorStop(0.5, 'rgba(6, 182, 212, 0.12)');
+            scintGrad.addColorStop(1, 'rgba(14, 116, 144, 0.25)');
+            ctxDet.fillStyle = scintGrad;
+            ctxDet.strokeStyle = '#0891b2';
+            ctxDet.lineWidth = 1.6;
+            ctxDet.beginPath();
+            ctxDet.roundRect(scintX, scintY, scintW, scintH, 8);
+            ctxDet.fill();
+            ctxDet.stroke();
+
+            ctxDet.fillStyle = '#67e8f9';
+            ctxDet.font = '600 10.5px JetBrains Mono, monospace';
+            ctxDet.textAlign = 'left';
+            ctxDet.fillText('SCINTILLATORE PLASTICO', scintX + 10, scintY - 8);
+
+            // 2. Guida di Luce (Light Guide)
+            ctxDet.fillStyle = 'rgba(56, 189, 248, 0.08)';
+            ctxDet.strokeStyle = '#334155';
+            ctxDet.lineWidth = 1.2;
+            ctxDet.beginPath();
+            ctxDet.moveTo(guideX, scintY + 12);
+            ctxDet.lineTo(pmtX, pmtY + 6);
+            ctxDet.lineTo(pmtX, pmtY + pmtH - 6);
+            ctxDet.lineTo(guideX, scintY + scintH - 12);
+            ctxDet.closePath();
+            ctxDet.fill();
+            ctxDet.stroke();
+
+            // 3. Fotomoltiplicatore (PMT) + Catena di Dinodi
+            ctxDet.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctxDet.strokeStyle = '#64748b';
+            ctxDet.lineWidth = 1.6;
+            ctxDet.beginPath();
+            ctxDet.roundRect(pmtX, pmtY, pmtW, pmtH, [4, 14, 14, 4]);
+            ctxDet.fill();
+            ctxDet.stroke();
+
+            // Fotocatodo (bordo sinistro PMT)
+            ctxDet.strokeStyle = '#38bdf8';
+            ctxDet.lineWidth = 3;
+            ctxDet.beginPath();
+            ctxDet.moveTo(pmtX + 3, pmtY + 6);
+            ctxDet.lineTo(pmtX + 3, pmtY + pmtH - 6);
+            ctxDet.stroke();
+
+            // Dinodi interni al PMT
+            const numDynodes = 5;
+            for (let d = 0; d < numDynodes; d++) {
+                const dx = pmtX + 14 + (d / numDynodes) * (pmtW - 26);
+                const dy = pmtY + (d % 2 === 0 ? pmtH * 0.28 : pmtH * 0.72);
+                ctxDet.strokeStyle = '#94a3b8';
+                ctxDet.lineWidth = 2;
+                ctxDet.beginPath();
+                ctxDet.moveTo(dx - 5, dy - 4);
+                ctxDet.lineTo(dx + 5, dy + 4);
+                ctxDet.stroke();
+            }
+
+            ctxDet.fillStyle = '#94a3b8';
+            ctxDet.font = '600 10.5px JetBrains Mono, monospace';
+            ctxDet.textAlign = 'center';
+            ctxDet.fillText('PMT', pmtX + pmtW * 0.5, pmtY - 8);
+
+            // Coordinate di arresto del muone
+            const stopX = scintX + state.stopXRatio * scintW;
+            const stopY = scintY + state.stopYRatio * scintH;
+            const entryX = scintX + state.stopXRatio * scintW * 0.65;
+            const entryY = 12;
+
+            const t2Actual = T1_FIXED + state.eventDeltaT;
+
+            // --- TRACCIA DEL MUONE PRIMARIO ---
+            if (state.simTime < T1_FIXED) {
+                const prog = Math.min(1, state.simTime / T1_FIXED);
+                const curX = entryX + (stopX - entryX) * prog;
+                const curY = entryY + (stopY - entryY) * prog;
+
+                ctxDet.strokeStyle = 'rgba(0, 240, 255, 0.75)';
+                ctxDet.lineWidth = 2.5;
+                ctxDet.beginPath();
+                ctxDet.moveTo(entryX, entryY);
+                ctxDet.lineTo(curX, curY);
+                ctxDet.stroke();
+
+                // Particella muone in volo
+                ctxDet.fillStyle = '#00f0ff';
+                ctxDet.shadowColor = '#00f0ff';
+                ctxDet.shadowBlur = 12;
+                ctxDet.beginPath();
+                ctxDet.arc(curX, curY, 6, 0, Math.PI * 2);
+                ctxDet.fill();
+                ctxDet.shadowBlur = 0;
+
+                ctxDet.fillStyle = '#cffafe';
+                ctxDet.font = 'bold 11px JetBrains Mono, monospace';
+                ctxDet.fillText(state.muonCharge, curX + 14, curY - 6);
+            } else {
+                // Traccia ionizzante residua fino al punto di arresto
+                ctxDet.strokeStyle = 'rgba(0, 240, 255, 0.35)';
+                ctxDet.lineWidth = 2;
+                ctxDet.beginPath();
+                ctxDet.moveTo(entryX, entryY);
+                ctxDet.lineTo(stopX, stopY);
+                ctxDet.stroke();
+
+                // Se non è ancora decaduto (o se c'è stata coincidenza casuale mentre era ancora fermo)
+                if (state.simTime < t2Actual || state.isAccidentalCoincidence) {
+                    const pulse = 1 + 0.18 * Math.sin(state.simTime * 14);
+                    ctxDet.fillStyle = '#00f0ff';
+                    ctxDet.shadowColor = '#00f0ff';
+                    ctxDet.shadowBlur = 14;
+                    ctxDet.beginPath();
+                    ctxDet.arc(stopX, stopY, 6.5 * pulse, 0, Math.PI * 2);
+                    ctxDet.fill();
+                    ctxDet.shadowBlur = 0;
+
+                    ctxDet.fillStyle = '#67e8f9';
+                    ctxDet.font = 'bold 11px JetBrains Mono, monospace';
+                    ctxDet.textAlign = 'left';
+                    ctxDet.fillText(`${state.muonCharge} (fermo)`, stopX + 10, stopY - 8);
+                }
+            }
+
+            // --- EVENTO 2: DECADIMENTO ELETTRONE OPPURE 2ª PARTICELLA DI FONDO ---
+            if (state.simTime >= t2Actual) {
+                const dtAfter = state.simTime - t2Actual;
+
+                if (!state.isAccidentalCoincidence) {
+                    // Elettrone/positrone di Michel in uscita dal punto di arresto
+                    const eDist = Math.min(scintW * 0.9, dtAfter * 280);
+                    const ex = stopX + Math.cos(state.decayAngle) * eDist;
+                    const ey = stopY + Math.sin(state.decayAngle) * eDist;
+
+                    ctxDet.strokeStyle = '#ffb703';
+                    ctxDet.lineWidth = 2.5;
+                    ctxDet.beginPath();
+                    ctxDet.moveTo(stopX, stopY);
+                    ctxDet.lineTo(ex, ey);
+                    ctxDet.stroke();
+
+                    ctxDet.fillStyle = '#ffb703';
+                    ctxDet.shadowColor = '#ffb703';
+                    ctxDet.shadowBlur = 12;
+                    ctxDet.beginPath();
+                    ctxDet.arc(ex, ey, 5, 0, Math.PI * 2);
+                    ctxDet.fill();
+                    ctxDet.shadowBlur = 0;
+
+                    ctxDet.fillStyle = '#fde68a';
+                    ctxDet.font = 'bold 11px JetBrains Mono, monospace';
+                    ctxDet.textAlign = 'left';
+                    ctxDet.fillText(state.muonCharge === 'μ⁺' ? 'e⁺' : 'e⁻', ex + 8, ey - 6);
+                } else {
+                    // Seconda particella cosmica passante (coincidenza casuale - fondo)
+                    const bgTopX = scintX + state.bgEntryXRatio * scintW;
+                    const bgBotX = scintX + state.bgExitXRatio * scintW;
+                    const passProg = Math.min(1, dtAfter / 0.45);
+                    const curBgX = bgTopX + (bgBotX - bgTopX) * passProg;
+                    const curBgY = 10 + (h - 20) * passProg;
+
+                    ctxDet.strokeStyle = 'rgba(232, 121, 249, 0.85)';
+                    ctxDet.lineWidth = 2.5;
+                    ctxDet.beginPath();
+                    ctxDet.moveTo(bgTopX, 10);
+                    ctxDet.lineTo(curBgX, curBgY);
+                    ctxDet.stroke();
+
+                    ctxDet.fillStyle = '#e879f9';
+                    ctxDet.shadowColor = '#e879f9';
+                    ctxDet.shadowBlur = 12;
+                    ctxDet.beginPath();
+                    ctxDet.arc(curBgX, curBgY, 5.5, 0, Math.PI * 2);
+                    ctxDet.fill();
+                    ctxDet.shadowBlur = 0;
+
+                    ctxDet.fillStyle = '#f5d0fe';
+                    ctxDet.font = 'bold 10.5px JetBrains Mono, monospace';
+                    ctxDet.textAlign = 'left';
+                    ctxDet.fillText('2° μ (Fondo)', curBgX + 8, curBgY);
+                }
+            }
+
+            // --- FOTONI DI SCINTILLAZIONE ---
+            state.photons.forEach(p => {
+                const px = scintX + p.xRatio * (scintW + guideW);
+                const py = scintY + p.yRatio * scintH;
+                if (px <= pmtX + 4 && py >= scintY && py <= scintY + scintH) {
+                    ctxDet.fillStyle = p.color;
+                    ctxDet.globalAlpha = Math.max(0, p.life);
+                    ctxDet.beginPath();
+                    ctxDet.arc(px, py, 2.3, 0, Math.PI * 2);
+                    ctxDet.fill();
+                }
+            });
+            ctxDet.globalAlpha = 1.0;
+
+            // --- VALANGA FOTOELETTRONI NEI DINODI PMT ---
+            state.photoelectrons.forEach(pe => {
+                const pex = pmtX + 6 + pe.stage * (pmtW - 12);
+                const pey = pmtY + pmtH * 0.5 + Math.sin(pe.stage * Math.PI * 5) * 14 + pe.offsetY * pe.stage;
+                ctxDet.fillStyle = pe.color;
+                ctxDet.beginPath();
+                ctxDet.arc(pex, pey, 2.2 + pe.stage * 1.5, 0, Math.PI * 2);
+                ctxDet.fill();
+            });
+
+            // --- NEUTRINI IN FUGA (TRATTEGGIATI) ---
+            state.neutrinos.forEach(n => {
+                const nx = scintX + n.xRatio * scintW;
+                const ny = scintY + n.yRatio * scintH;
+                ctxDet.save();
+                ctxDet.strokeStyle = 'rgba(192, 132, 252, 0.75)';
+                ctxDet.setLineDash([4, 4]);
+                ctxDet.lineWidth = 1.5;
+                ctxDet.beginPath();
+                ctxDet.moveTo(stopX, stopY);
+                ctxDet.lineTo(nx, ny);
+                ctxDet.stroke();
+                ctxDet.restore();
+
+                ctxDet.fillStyle = '#d8b4fe';
+                ctxDet.font = 'bold 10.5px JetBrains Mono, monospace';
+                ctxDet.fillText(n.label, nx + 5, ny);
+            });
+        }
+
+        // =========================================================================
+        // 2. RENDERING PANNELLO DESTRO: OSCILLOSCOPIO & ANALIZZATORE LOGICO FPGA
+        // =========================================================================
+        function drawScopeCanvas() {
+            const w = canvasScope.clientWidth;
+            const h = canvasScope.clientHeight;
+            ctxScope.clearRect(0, 0, w, h);
+
+            const padL = 52;
+            const padR = 16;
+            const padT = 18;
+            const padB = 26;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+
+            // Divisione verticale in 3 tracce:
+            // CH1 (PMT Analog): top 46%
+            // CH2 (Discriminatore TTL): middle 24%
+            // CH3 (FPGA Gate + Clock 100 MHz): bottom 30%
+            const ch1Top = padT;
+            const ch1H = plotH * 0.45;
+            const ch2Top = ch1Top + ch1H + 8;
+            const ch2H = plotH * 0.22;
+            const ch3Top = ch2Top + ch2H + 8;
+            const ch3H = plotH * 0.27;
+
+            // Griglia verticale (8 divisioni da 2.0 us ciascuna -> 16.0 us)
+            ctxScope.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+            ctxScope.lineWidth = 1;
+            ctxScope.font = '10px JetBrains Mono, monospace';
+            ctxScope.fillStyle = '#64748b';
+            ctxScope.textAlign = 'center';
+
+            for (let div = 0; div <= 8; div++) {
+                const tVal = div * 2.0;
+                const gx = padL + (tVal / SCOPE_TOTAL_TIME) * plotW;
+                ctxScope.beginPath();
+                ctxScope.moveTo(gx, padT);
+                ctxScope.lineTo(gx, padT + plotH);
+                ctxScope.stroke();
+                ctxScope.fillText(`${tVal.toFixed(0)}μs`, gx, h - 8);
+            }
+
+            // Riquadri separatori canali
+            [
+                { top: ch1Top, height: ch1H, label: 'CH1 PMT', color: '#22d3ee' },
+                { top: ch2Top, height: ch2H, label: 'CH2 TTL', color: '#fbbf24' },
+                { top: ch3Top, height: ch3H, label: 'CH3 FPGA', color: '#34d399' }
+            ].forEach(ch => {
+                ctxScope.strokeStyle = 'rgba(51, 65, 85, 0.5)';
+                ctxScope.strokeRect(padL, ch.top, plotW, ch.height);
+                ctxScope.fillStyle = ch.color;
+                ctxScope.textAlign = 'right';
+                ctxScope.font = '600 10px JetBrains Mono, monospace';
+                ctxScope.fillText(ch.label, padL - 6, ch.top + 13);
+            });
+
+            // --- CH1: SEGNALE ANALOGICO PMT + SOGLIA DISCRIMINATORE ---
+            const ch1ZeroY = ch1Top + ch1H * 0.16; // Linea 0 mV in alto (impulsi negativi verso il basso)
+            const mvScale = (ch1H * 0.78) / 115;   // 115 mV fondo scala
+
+            // Linea 0 mV
+            ctxScope.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+            ctxScope.beginPath();
+            ctxScope.moveTo(padL, ch1ZeroY);
+            ctxScope.lineTo(padL + plotW, ch1ZeroY);
+            ctxScope.stroke();
+
+            // Linea soglia discriminatore (-thresholdMv)
+            const threshY = ch1ZeroY + state.thresholdMv * mvScale;
+            ctxScope.save();
+            ctxScope.strokeStyle = '#f59e0b';
+            ctxScope.setLineDash([5, 4]);
+            ctxScope.lineWidth = 1.3;
+            ctxScope.beginPath();
+            ctxScope.moveTo(padL, threshY);
+            ctxScope.lineTo(padL + plotW, threshY);
+            ctxScope.stroke();
+            ctxScope.restore();
+
+            ctxScope.fillStyle = '#fbbf24';
+            ctxScope.textAlign = 'right';
+            ctxScope.fillText(`-${state.thresholdMv}mV`, padL - 6, threshY + 3);
+
+            // Traccia analogica PMT fino a simTime
+            const tDrawMax = Math.min(SCOPE_TOTAL_TIME, state.simTime);
+            const steps = Math.max(2, Math.floor((tDrawMax / SCOPE_TOTAL_TIME) * 700));
+            ctxScope.strokeStyle = '#00f0ff';
+            ctxScope.lineWidth = 1.8;
+            ctxScope.beginPath();
+            for (let i = 0; i <= steps; i++) {
+                const t = (i / 700) * SCOPE_TOTAL_TIME;
+                if (t > tDrawMax) break;
+                const vMv = getPmtSignalMv(t);
+                const x = padL + (t / SCOPE_TOTAL_TIME) * plotW;
+                const y = Math.min(ch1Top + ch1H - 3, Math.max(ch1Top + 3, ch1ZeroY - vMv * mvScale));
+                if (i === 0) ctxScope.moveTo(x, y);
+                else ctxScope.lineTo(x, y);
+            }
+            ctxScope.stroke();
+
+            // --- CH2: USCITA DIGITALE DISCRIMINATORE (IMPULSI START & STOP) ---
+            const ch2LowY = ch2Top + ch2H - 8;
+            const ch2HighY = ch2Top + 10;
+            ctxScope.strokeStyle = '#ffb703';
+            ctxScope.lineWidth = 2;
+            ctxScope.beginPath();
+            for (let i = 0; i <= steps; i++) {
+                const t = (i / 700) * SCOPE_TOTAL_TIME;
+                if (t > tDrawMax) break;
+                const isHigh = getPmtSignalMv(t) <= -state.thresholdMv;
+                const x = padL + (t / SCOPE_TOTAL_TIME) * plotW;
+                const y = isHigh ? ch2HighY : ch2LowY;
+                if (i === 0) ctxScope.moveTo(x, y);
+                else ctxScope.lineTo(x, y);
+            }
+            ctxScope.stroke();
+
+            // Etichette START / STOP su CH2
+            if (state.t1Triggered && state.t1Measured !== null) {
+                const x1 = padL + (state.t1Measured / SCOPE_TOTAL_TIME) * plotW;
+                ctxScope.fillStyle = '#22d3ee';
+                ctxScope.textAlign = 'left';
+                ctxScope.fillText('START', x1 + 3, ch2HighY + 9);
+            }
+            if (state.t2Triggered && state.t2Measured !== null && state.t2Measured <= SCOPE_TOTAL_TIME) {
+                const x2 = padL + (state.t2Measured / SCOPE_TOTAL_TIME) * plotW;
+                ctxScope.fillStyle = state.isAccidentalCoincidence ? '#e879f9' : '#fbbf24';
+                ctxScope.textAlign = 'left';
+                ctxScope.fillText(state.isAccidentalCoincidence ? 'STOP(BG)' : 'STOP', x2 + 3, ch2HighY + 9);
+            }
+
+            // --- CH3: FINESTRA GATE FPGA & CICLI CLOCK ---
+            const ch3LowY = ch3Top + ch3H - 10;
+            const ch3HighY = ch3Top + 14;
+
+            if (state.t1Triggered && state.t1Measured !== null) {
+                const gateStartX = padL + (state.t1Measured / SCOPE_TOTAL_TIME) * plotW;
+                const tGateEnd = state.t2Triggered && state.t2Measured !== null
+                    ? Math.min(SCOPE_TOTAL_TIME, state.t2Measured)
+                    : tDrawMax;
+                const gateEndX = padL + (tGateEnd / SCOPE_TOTAL_TIME) * plotW;
+
+                // Area evidenziata del Gate attivo
+                ctxScope.fillStyle = state.isAccidentalCoincidence && state.t2Triggered
+                    ? 'rgba(217, 70, 239, 0.16)'
+                    : 'rgba(16, 185, 129, 0.16)';
+                ctxScope.fillRect(gateStartX, ch3HighY, Math.max(0, gateEndX - gateStartX), ch3LowY - ch3HighY);
+
+                // Impulsi clock stilizzati dentro il Gate
+                ctxScope.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+                ctxScope.lineWidth = 1;
+                for (let cx = gateStartX + 4; cx < gateEndX - 2; cx += 5) {
+                    ctxScope.beginPath();
+                    ctxScope.moveTo(cx, ch3LowY);
+                    ctxScope.lineTo(cx, ch3HighY + 6);
+                    ctxScope.stroke();
+                }
+
+                // Forma d'onda Gate
+                ctxScope.strokeStyle = state.isAccidentalCoincidence && state.t2Triggered ? '#e879f9' : '#10b981';
+                ctxScope.lineWidth = 2.2;
+                ctxScope.beginPath();
+                ctxScope.moveTo(padL, ch3LowY);
+                ctxScope.lineTo(gateStartX, ch3LowY);
+                ctxScope.lineTo(gateStartX, ch3HighY);
+                ctxScope.lineTo(gateEndX, ch3HighY);
+                if (state.t2Triggered && state.t2Measured <= SCOPE_TOTAL_TIME) {
+                    ctxScope.lineTo(gateEndX, ch3LowY);
+                    ctxScope.lineTo(padL + (tDrawMax / SCOPE_TOTAL_TIME) * plotW, ch3LowY);
+                }
+                ctxScope.stroke();
+
+                // Annotazione Δt sopra il Gate
+                if (gateEndX - gateStartX > 36) {
+                    const dtLabel = `${(tGateEnd - state.t1Measured).toFixed(2)} μs`;
+                    ctxScope.fillStyle = '#a7f3d0';
+                    ctxScope.textAlign = 'center';
+                    ctxScope.fillText(`Δt = ${dtLabel}`, (gateStartX + gateEndX) * 0.5, ch3HighY - 3);
+                }
+            } else {
+                ctxScope.strokeStyle = '#10b981';
+                ctxScope.lineWidth = 2;
+                ctxScope.beginPath();
+                ctxScope.moveTo(padL, ch3LowY);
+                ctxScope.lineTo(padL + (tDrawMax / SCOPE_TOTAL_TIME) * plotW, ch3LowY);
+                ctxScope.stroke();
+            }
+
+            // Cursore verticale tempo corrente
+            const curX = padL + (tDrawMax / SCOPE_TOTAL_TIME) * plotW;
+            ctxScope.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+            ctxScope.lineWidth = 1;
+            ctxScope.beginPath();
+            ctxScope.moveTo(curX, padT);
+            ctxScope.lineTo(curX, padT + plotH);
+            ctxScope.stroke();
+        }
+
+        // =========================================================================
+        // 3. RENDERING PANNELLO INFERIORE: ISTOGRAMMA ESPONENZIALE + PIEDISTALLO B
+        // =========================================================================
+        function drawHistogramCanvas() {
+            const w = canvasHist.clientWidth;
+            const h = canvasHist.clientHeight;
+            ctxHist.clearRect(0, 0, w, h);
+
+            const padL = 48;
+            const padR = 18;
+            const padT = 24;
+            const padB = 28;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+            const baselineY = padT + plotH;
+
+            const isLog = state.histScale === 'log';
+            const totalBins = state.histogramSignalBins.map((s, i) => s + state.histogramBgBins[i]);
+            const maxBin = Math.max(5, ...totalBins);
+
+            // Funzione unificata di mapping valore -> coordinata Y (supporta Lineare e Log10)
+            let valueToY;
+            ctxHist.strokeStyle = 'rgba(30, 41, 59, 0.5)';
+            ctxHist.lineWidth = 1;
+            ctxHist.font = '10px JetBrains Mono, monospace';
+            ctxHist.fillStyle = '#64748b';
+            ctxHist.textAlign = 'right';
+
+            if (!isLog) {
+                // --- SCALA LINEARE ---
+                const yMax = Math.ceil(maxBin * 1.18);
+                valueToY = (val) => {
+                    const clamped = Math.max(0, val);
+                    return baselineY - (clamped / yMax) * plotH;
+                };
+
+                const yTicks = 4;
+                for (let i = 0; i <= yTicks; i++) {
+                    const val = Math.round((i / yTicks) * yMax);
+                    const y = valueToY(val);
+                    ctxHist.beginPath();
+                    ctxHist.moveTo(padL, y);
+                    ctxHist.lineTo(padL + plotW, y);
+                    ctxHist.stroke();
+                    ctxHist.fillText(val, padL - 6, y + 3);
+                }
+            } else {
+                // --- SCALA LOGARITMICA (base 10) ---
+                const logMin = Math.log10(0.7);
+                const maxExp = Math.max(1, Math.ceil(Math.log10(maxBin * 1.25)));
+                const logMax = maxExp;
+
+                valueToY = (val) => {
+                    if (val <= 0.7) return baselineY;
+                    const l = Math.log10(val);
+                    return baselineY - ((l - logMin) / (logMax - logMin)) * plotH;
+                };
+
+                const multipliers = [1, 2, 5];
+                for (let exp = 0; exp <= maxExp; exp++) {
+                    for (const mult of multipliers) {
+                        const tickVal = mult * Math.pow(10, exp);
+                        if (tickVal > Math.pow(10, maxExp) * 1.01) continue;
+                        const y = valueToY(tickVal);
+                        if (y < padT - 2 || y > baselineY + 1) continue;
+
+                        ctxHist.strokeStyle = mult === 1
+                            ? 'rgba(71, 85, 105, 0.55)'
+                            : 'rgba(30, 41, 59, 0.35)';
+                        ctxHist.beginPath();
+                        ctxHist.moveTo(padL, y);
+                        ctxHist.lineTo(padL + plotW, y);
+                        ctxHist.stroke();
+
+                        ctxHist.fillStyle = mult === 1 ? '#94a3b8' : '#64748b';
+                        ctxHist.fillText(tickVal >= 1000 ? `${tickVal / 1000}k` : `${tickVal}`, padL - 6, y + 3);
+                    }
+                }
+            }
+
+            // Assi X (0 -> 15 us)
+            ctxHist.fillStyle = '#64748b';
+            ctxHist.textAlign = 'center';
+            for (let t = 0; t <= HIST_MAX_TIME; t += 1) {
+                const x = padL + (t / HIST_MAX_TIME) * plotW;
+                ctxHist.fillText(`${t}μs`, x, h - 8);
+            }
+
+            // Disegno barre impilate (Stacked Histogram) coerente con scala Lin o Log10
+            const barW = plotW / HIST_BINS;
+            for (let b = 0; b < HIST_BINS; b++) {
+                const bgCount = state.histogramBgBins[b];
+                const sigCount = state.histogramSignalBins[b];
+                const totCount = bgCount + sigCount;
+
+                if (totCount >= 1) {
+                    const bx = padL + b * barW + 1.2;
+                    const bw = Math.max(2, barW - 2.4);
+
+                    const yTopTotal = Math.max(padT, valueToY(totCount));
+                    const yTopBg = bgCount >= 1 ? Math.max(padT, valueToY(bgCount)) : baselineY;
+
+                    // 1. Parte inferiore: Fondo combinatoriale (Coincidenze casuali)
+                    if (bgCount >= 1) {
+                        const bgH = Math.max(1, baselineY - yTopBg);
+                        ctxHist.fillStyle = 'rgba(217, 70, 239, 0.55)';
+                        ctxHist.strokeStyle = '#e879f9';
+                        ctxHist.lineWidth = 1;
+                        ctxHist.beginPath();
+                        ctxHist.roundRect(bx, yTopBg, bw, bgH, sigCount === 0 ? [3, 3, 0, 0] : [0, 0, 0, 0]);
+                        ctxHist.fill();
+                        ctxHist.stroke();
+                    }
+
+                    // 2. Parte superiore: Segnale vero di decadimento del muone
+                    if (sigCount >= 1) {
+                        const sigBottomY = bgCount >= 1 ? yTopBg : baselineY;
+                        const sigH = Math.max(1.5, sigBottomY - yTopTotal);
+                        const grad = ctxHist.createLinearGradient(0, yTopTotal, 0, sigBottomY);
+                        grad.addColorStop(0, 'rgba(16, 185, 129, 0.88)');
+                        grad.addColorStop(1, 'rgba(6, 95, 70, 0.55)');
+                        ctxHist.fillStyle = grad;
+                        ctxHist.strokeStyle = '#34d399';
+                        ctxHist.lineWidth = 1;
+                        ctxHist.beginPath();
+                        ctxHist.roundRect(bx, yTopTotal, bw, sigH, [3, 3, 0, 0]);
+                        ctxHist.fill();
+                        ctxHist.stroke();
+                    }
+                }
+            }
+
+            // Marker ultimo evento acquisito
+            if (state.lastMeasuredDt !== null && state.lastMeasuredDt > 0 && state.lastMeasuredDt < HIST_MAX_TIME) {
+                const binWidth = HIST_MAX_TIME / HIST_BINS;
+                const lastBinIdx = Math.min(HIST_BINS - 1, Math.floor(state.lastMeasuredDt / binWidth));
+                const binCount = totalBins[lastBinIdx];
+                const markerX = padL + (state.lastMeasuredDt / HIST_MAX_TIME) * plotW;
+                const barTopY = binCount >= 1 ? Math.max(padT + 8, valueToY(binCount)) : baselineY;
+                const markerY = Math.max(padT + 6, barTopY - 6);
+
+                ctxHist.fillStyle = '#fbbf24';
+                ctxHist.beginPath();
+                ctxHist.moveTo(markerX, markerY);
+                ctxHist.lineTo(markerX - 4, markerY - 6);
+                ctxHist.lineTo(markerX + 4, markerY - 6);
+                ctxHist.closePath();
+                ctxHist.fill();
+            }
+
+            // Sovrapposizione Curve di Fit:
+            const fit = computeExponentialPlusConstantFit();
+            if (fit && state.measurements.length > 0) {
+                const minDrawableVal = isLog ? 0.72 : 0.05;
+                if (fit.pedestalB > minDrawableVal) {
+                    const yPed = Math.max(padT, Math.min(baselineY, valueToY(fit.pedestalB)));
+                    ctxHist.save();
+                    ctxHist.strokeStyle = '#f0abfc';
+                    ctxHist.lineWidth = 1.6;
+                    ctxHist.setLineDash([6, 4]);
+                    ctxHist.beginPath();
+                    ctxHist.moveTo(padL, yPed);
+                    ctxHist.lineTo(padL + plotW, yPed);
+                    ctxHist.stroke();
+                    ctxHist.restore();
+
+                    ctxHist.fillStyle = '#f0abfc';
+                    ctxHist.textAlign = 'right';
+                    ctxHist.font = '600 10px JetBrains Mono, monospace';
+                    ctxHist.fillText(`Piedistallo B ≈ ${fit.pedestalB.toFixed(1)}`, padL + plotW - 6, Math.max(padT + 22, yPed - 5));
+                }
+
+                // Curva totale N(t) = N0 * exp(-t / tau) + B
+                ctxHist.strokeStyle = '#00f0ff';
+                ctxHist.lineWidth = 2.4;
+                ctxHist.beginPath();
+                const curveSteps = 160;
+                let started = false;
+                for (let s = 0; s <= curveSteps; s++) {
+                    const t = (s / curveSteps) * HIST_MAX_TIME;
+                    const expectedCount = fit.n0 * Math.exp(-t / fit.tauFit) + fit.pedestalB;
+                    if (isLog && expectedCount <= 0.7) continue;
+                    const x = padL + (t / HIST_MAX_TIME) * plotW;
+                    const y = Math.max(padT, Math.min(baselineY, valueToY(expectedCount)));
+                    if (!started) {
+                        ctxHist.moveTo(x, y);
+                        started = true;
+                    } else {
+                        ctxHist.lineTo(x, y);
+                    }
+                }
+                if (started) ctxHist.stroke();
+
+                // Legenda grafica in alto
+                ctxHist.textAlign = 'right';
+                ctxHist.font = '600 10.5px JetBrains Mono, monospace';
+                ctxHist.fillStyle = '#00f0ff';
+                const scaleTag = isLog ? ' [Log₁₀]' : ' [Lin]';
+                ctxHist.fillText(`— Fit${scaleTag}: N₀·e^(-t/${fit.tauFit.toFixed(2)}μs) + B`, padL + plotW - 8, padT - 7);
+
+                ctxHist.textAlign = 'left';
+                ctxHist.fillStyle = '#34d399';
+                ctxHist.fillText('■ Decadimento μ', padL + 6, padT - 7);
+                ctxHist.fillStyle = '#e879f9';
+                ctxHist.fillText('■ Coincidenze Casuali', padL + 118, padT - 7);
+            } else {
+                ctxHist.fillStyle = '#64748b';
+                ctxHist.textAlign = 'center';
+                ctxHist.font = '12px Inter, sans-serif';
+                ctxHist.fillText('Premi "+1000 Eventi (Burst)" o "Acquisizione Continua" per osservare N(t) = N₀·e^(-t/τ) + B', padL + plotW / 2, padT + plotH / 2);
+            }
+        }
+
+        // --- LOOP PRINCIPALE DI ANIMAZIONE ---
+        function animationLoop(now) {
+            const dtRealSec = Math.min(0.05, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+
+            updateSimulation(dtRealSec);
+            drawDetectorCanvas();
+            drawScopeCanvas();
+            drawHistogramCanvas();
+
+            requestAnimationFrame(animationLoop);
+        }
+
+        // --- EVENT LISTENERS INTERFACCIA ---
+        btnLaunch.addEventListener('click', () => {
+            state.isRunning = true;
+            textPause.textContent = 'Pausa';
+            launchNewMuon();
+        });
+
+        btnBurst.addEventListener('click', () => {
+            runBurstSimulation(1000);
+            drawHistogramCanvas();
+        });
+
+        btnAuto.addEventListener('click', () => {
+            state.autoMode = !state.autoMode;
+            if (state.autoMode) {
+                autoIndicator.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                btnAuto.classList.add('border-emerald-500/70', 'text-emerald-300');
+                if (state.simTime >= SCOPE_TOTAL_TIME) launchNewMuon();
+            } else {
+                autoIndicator.className = 'w-2 h-2 rounded-full bg-slate-500';
+                btnAuto.classList.remove('border-emerald-500/70', 'text-emerald-300');
+            }
+        });
+
+        btnPause.addEventListener('click', () => {
+            state.isRunning = !state.isRunning;
+            textPause.textContent = state.isRunning ? 'Pausa' : 'Riprendi';
+        });
+
+        btnReset.addEventListener('click', () => {
+            state.lastMeasuredDt = null;
+            state.measurements = [];
+            state.histogramSignalBins.fill(0);
+            state.histogramBgBins.fill(0);
+            updateStatisticsReadout();
+            drawHistogramCanvas();
+        });
+
+        function setHistogramScale(scale) {
+            state.histScale = scale;
+            if (scale === 'linear') {
+                btnScaleLin.className = 'px-2.5 py-0.5 rounded bg-emerald-500 text-slate-950 font-bold transition';
+                btnScaleLog.className = 'px-2.5 py-0.5 rounded text-slate-400 hover:text-white transition';
+            } else {
+                btnScaleLog.className = 'px-2.5 py-0.5 rounded bg-cyan-400 text-slate-950 font-bold transition';
+                btnScaleLin.className = 'px-2.5 py-0.5 rounded text-slate-400 hover:text-white transition';
+            }
+            drawHistogramCanvas();
+        }
+
+        btnScaleLin.addEventListener('click', () => setHistogramScale('linear'));
+        btnScaleLog.addEventListener('click', () => setHistogramScale('log'));
+
+        sliderSpeed.addEventListener('input', (e) => {
+            state.speed = parseFloat(e.target.value);
+            let label = `${state.speed.toFixed(1)}x`;
+            if (state.speed < 0.7) label += ' (Slow-Mo)';
+            else if (state.speed > 4.0) label += ' (Veloce)';
+            else label += ' (Normale)';
+            valSpeed.textContent = label;
+        });
+
+        sliderThreshold.addEventListener('input', (e) => {
+            state.thresholdMv = parseInt(e.target.value, 10);
+            valThreshold.textContent = `-${state.thresholdMv} mV`;
+        });
+
+        sliderBgRate.addEventListener('input', (e) => {
+            state.bgRateKhz = parseInt(e.target.value, 10);
+            const pct = Math.round((state.bgRateKhz / (45 + state.bgRateKhz)) * 100);
+            valBgRate.textContent = `${state.bgRateKhz} kHz (~${pct}%)`;
+        });
+
+        btnModeRandom.addEventListener('click', () => {
+            state.dtMode = 'random';
+            btnModeRandom.className = 'px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500 text-slate-950 font-bold transition';
+            btnModeManual.className = 'px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 hover:text-white transition';
+            sliderDt.disabled = true;
+            sliderDt.classList.add('opacity-40');
+        });
+
+        btnModeManual.addEventListener('click', () => {
+            state.dtMode = 'manual';
+            btnModeManual.className = 'px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500 text-slate-950 font-bold transition';
+            btnModeRandom.className = 'px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 hover:text-white transition';
+            sliderDt.disabled = false;
+            sliderDt.classList.remove('opacity-40');
+        });
+
+        sliderDt.addEventListener('input', (e) => {
+            state.manualDt = parseFloat(e.target.value);
+            valDtManual.textContent = `${state.manualDt.toFixed(1)} μs`;
+        });
+
+        // --- INIZIALIZZAZIONE AL CARICAMENTO ---
+        window.onload = function () {
+            resizeCanvases();
+            generateNoiseBuffer();
+            launchNewMuon();
+            requestAnimationFrame(animationLoop);
+        };
+    </script>
+</body>
+</html>
